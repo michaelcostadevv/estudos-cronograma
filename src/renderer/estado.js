@@ -6,6 +6,10 @@ import { toast } from './componentes/toast.js';
 export const estado = { dados: null };
 
 const ouvintes = new Set();
+const ouvintesSalvar = new Set();
+
+// Chamado depois de cada gravação bem-sucedida (usado pela sincronização).
+export function aoSalvar(cb) { ouvintesSalvar.add(cb); }
 let timerSalvar = null;
 
 export async function iniciar() {
@@ -60,7 +64,9 @@ export async function salvarAgora() {
     await window.api.salvar(estado.dados);
   } catch {
     toast('Não foi possível salvar. Vou tentar de novo na próxima alteração.', 'erro');
+    return;
   }
+  for (const cb of ouvintesSalvar) { try { cb(); } catch (e) { console.error(e); } }
 }
 
 export function registrarSessao(materiaId, inicioIso, minutos, tipo) {

@@ -4,6 +4,7 @@ import { toast } from '../componentes/toast.js';
 import { esc, lerListaDias } from '../util.js';
 import { NOMES_DIAS } from '../../logica/datas.js';
 import { dadosVazios } from '../../logica/padrao.js';
+import { status as statusSync, entrar, criarConta, sair, sincronizar, aoMudarSync } from '../sync.js';
 
 const TELAS_NOMES = { hoje: 'Hoje', grade: 'Grade semanal', tarefas: 'Tarefas', pomodoro: 'Pomodoro', metas: 'Metas', conquistas: 'Conquistas', progresso: 'Progresso', materias: 'Matérias' };
 
@@ -30,6 +31,8 @@ export function render(el) {
   const ondeFicam = { pc: 'computador', mobile: 'aparelho', web: 'navegador' }[plataforma];
   el.innerHTML = `
     <div class="cabecalho"><div><h1>Configurações</h1><p class="sub">Tudo aqui é do seu jeito. As mudanças são salvas na hora.</p></div></div>
+
+    ${secaoConta()}
 
     <section class="cartao"><h3>Aparência</h3><div class="config-secao">
       ${linha('Tema', '', selecao(c, 'tema', [['sistema', 'Seguir o sistema'], ['claro', 'Claro'], ['escuro', 'Escuro']]))}
@@ -76,6 +79,8 @@ export function render(el) {
       ${linha('Backup', `Seus dados ficam só neste ${ondeFicam}.${plataforma === 'web' ? ' Exporte um backup de vez em quando: limpar os dados do navegador apaga tudo.' : ''}`, `<button class="btn secundario pequeno" data-exportar>Exportar</button><button class="btn secundario pequeno" data-importar>Importar</button>${pc ? '<button class="btn secundario pequeno" data-pasta>Abrir pasta</button>' : ''}`)}
       ${linha('Apagar tudo', 'Remove matérias, grade, tarefas, histórico, metas e conquistas.', '<button class="btn perigo pequeno" data-apagar>Apagar tudo</button>')}
     </div></section>`;
+
+  ligarConta(el);
 
   el.querySelectorAll('[data-cfg]').forEach((inp) => inp.addEventListener('change', () => {
     const t = inp.dataset.tipo;
@@ -142,5 +147,78 @@ export function render(el) {
     substituir(dadosVazios());
     window.api.aplicarConfigSistema();
     toast('Todos os dados foram apagados.');
+  });
+}
+
+// ---- Conta e sincronização ----
+function horaCurta(iso) {
+  if (!iso) return 'ainda não';
+  const d = new Date(iso);
+  const hoje = new Date().toDateString() === d.toDateString();
+  return hoje ? `hoje às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : d.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function secaoConta() {
+  const s = statusSync();
+  if (s.conectado) {
+    const situacao = s.ocupado ? 'Sincronizando…' : s.erro ? `⚠️ Sem conexão com a nuvem (${esc(s.erro)}). Seus dados estão salvos aqui e sobem quando a conexão voltar.` : `✅ Última sincronização: ${horaCurta(s.ultimaSync)}`;
+    return `<section class="cartao" id="secao-conta"><h3>Conta e sincronização</h3><div class="config-secao">
+      ${linha(`Conectado como <strong>${esc(s.email)}</strong>`, `Entre com esta mesma conta no celular, tablet e PC: tudo fica igual em todos. ${situacao}`,
+        '<button class="btn secundario pequeno" data-sync-agora>Sincronizar agora</button><button class="btn secundario pequeno" data-sync-sair>Sair</button>')}
+    </div></section>`;
+  }
+  return `<section class="cartao" id="secao-conta"><h3>Conta e sincronização</h3><div class="config-secao">
+    ${linha('Usar nos seus aparelhos', 'Crie uma conta (ou entre) para seus dados ficarem iguais no PC, celular e tablet.', '')}
+    <form class="conta-form" data-conta-form autocomplete="on">
+      <input type="email" name="email" placeholder="E-mail" required autocomplete="email">
+      <input type="password" name="senha" placeholder="Senha (mín. 6 caracteres)" required minlength="6" autocomplete="current-password">
+      <div class="conta-botoes">
+        <button class="btn primario pequeno" type="submit" data-acao="entrar">Entrar</button>
+        <button class="btn secundario pequeno" type="submit" data-acao="criar">Criar conta</button>
+      </div>
+    </form>
+  </div></section>`;
+}
+
+let desligarSync = null;
+function ligarConta(el) {
+  desligarSync?.();
+  desligarSync = aoMudarSync(() => {
+    const atual = el.querySelector('#secao-conta');
+    if (!atual || !el.isConnected) return;
+    if (atual.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return; // não apaga o que está sendo digitado
+    atual.outerHTML = secaoConta();
+    ligarConta(el);
+  });
+  el.querySelector('[data-sync-agora]')?.addEventListener('click', () => sincronizar());
+  el.querySelector('[data-sync-sair]')?.addEventListener('click', async () => {
+    if (!await confirmar('Sair da conta neste aparelho? Seus dados continuam aqui, mas param de sincronizar.', { textoOk: 'Sair' })) return;
+    sair();
+    toast('Você saiu da conta.');
+  });
+  const form = el.querySelector('[data-conta-form]');
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const acao = e.submitter?.dataset.acao || 'entrar';
+    const email = form.email.value.trim();
+    const senha = form.senha.value;
+    const botoes = form.querySelectorAll('button');
+    botoes.forEach((b) => { b.disabled = true; });
+    try {
+      if (acao === 'criar') {
+        const r = await criarConta(email, senha);
+        if (r.entrou) toast('Conta criada e conectada! ☁️', 'sucesso');
+        else toast('Conta criada! Abra o e-mail que enviamos, clique no link de confirmação e depois toque em "Entrar".', 'sucesso', 10000);
+      } else {
+        await entrar(email, senha);
+        toast('Conectado! Seus dados agora sincronizam. ☁️', 'sucesso');
+      }
+    } catch (err) {
+      toast(err.message, 'erro', 6000);
+    } finally {
+      botoes.forEach((b) => { b.disabled = false; });
+    }
+    const atual = el.querySelector('#secao-conta');
+    if (atual) { atual.outerHTML = secaoConta(); ligarConta(el); }
   });
 }

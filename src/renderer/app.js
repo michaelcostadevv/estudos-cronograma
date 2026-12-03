@@ -10,6 +10,7 @@ import * as conquistas from './telas/conquistas.js';
 import * as progresso from './telas/progresso.js';
 import * as materias from './telas/materias.js';
 import * as configuracoes from './telas/configuracoes.js';
+import { iniciarSync } from './sync.js';
 
 export const TELAS = [
   { id: 'hoje', nome: 'Hoje', icone: '☀️', modulo: hoje },
@@ -75,6 +76,7 @@ definirNavegar(navegar);
 await iniciar();
 aplicarTema();
 aoMudar(() => { aplicarTema(); renderMenu(); renderTela(); });
+iniciarSync();
 
 window.api.aoAbrirPomodoro((materiaId) => navegar('pomodoro', { materiaId }));
 

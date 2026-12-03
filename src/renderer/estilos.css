@@ -258,3 +258,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   transition: color .15s, border-color .15s;
 }
 .materiais a:hover { color: var(--destaque); border-color: var(--destaque); }
+
+/* Conta e sincronização */
+.conta-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 0 8px; }
+.conta-form input { flex: 1 1 200px; min-width: 0; }
+.conta-botoes { display: flex; gap: 8px; }
